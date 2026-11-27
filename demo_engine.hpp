@@ -12,46 +12,46 @@ class DemoEngine {
     Bytes data;
     array<unsigned,12> periods{
     };
-    std::filesystem::path root;
-    unique_ptr<Tracker> a,b;
+    std::filesystem::path assetDirectory;
+    unique_ptr<Tracker> introTracker,endTracker;
     array<Scene,37> scenes{
     };
     array<Overlay,13> overlays{
     };
     unique_ptr<Starfield> star;
-    int starTick=0,block=0,last=0,offset=0,st=5926;
+    int starTick=0,updateIndex=0,previousSampleBoundary=0,pendingSampleOffset=0,starRefreshCount=5926;
     vector<int16_t> pending;
     bool anniversary=false;
-    int total=0;
+    int videoRefreshCount=0;
     float gain=0;
-    static constexpr double vh=50.35,sh=49.851488;
+    static constexpr double videoRefreshHz=50.35,starRefreshHz=49.851488;
     void next(){
         pending.clear();
-        offset=0;
-        if(block>=total*2+st)return;
-        bool video=block<total*2;
-        int k=video?block:block-total*2;
-        a->update(video?100:50);
-        if(!video)b->update(50);
-        int pos=int(nearbyint(video?(k+1)*48000/100.7:(total/vh+(k+1)/sh)*48000));
-        auto x=SoftwareMixer::mix(*a,pos-last);
-        vector<array<double,2>> y;
-        if(!video)y=SoftwareMixer::mix(*b,pos-last);
-        int fade=min(256,k+1);
-        double tail=min(1.,(st-k-1)/128.);
-        for(int j=0;j<pos-last;j++)for(int c=0;c<2;c++){
-            float v=video?float(x[j][c]*min(256,k+2)/256):float((x[j][c]*(256-fade)/256+y[j][c]*fade/256)*tail);
+        pendingSampleOffset=0;
+        if(updateIndex>=videoRefreshCount*2+starRefreshCount)return;
+        bool video=updateIndex<videoRefreshCount*2;
+        int sectionUpdateIndex=video?updateIndex:updateIndex-videoRefreshCount*2;
+        introTracker->update(video?100:50);
+        if(!video)endTracker->update(50);
+        int sampleBoundary=int(nearbyint(video?(sectionUpdateIndex+1)*48000/100.7:(videoRefreshCount/videoRefreshHz+(sectionUpdateIndex+1)/starRefreshHz)*48000));
+        auto introAudio=SoftwareMixer::mix(*introTracker,sampleBoundary-previousSampleBoundary);
+        vector<array<double,2>> endAudio;
+        if(!video)endAudio=SoftwareMixer::mix(*endTracker,sampleBoundary-previousSampleBoundary);
+        int crossfadeStep=min(256,sectionUpdateIndex+1);
+        double endingFade=min(1.,(starRefreshCount-sectionUpdateIndex-1)/128.);
+        for(int j=0;j<sampleBoundary-previousSampleBoundary;j++)for(int c=0;c<2;c++){
+            float v=video?float(introAudio[j][c]*min(256,sectionUpdateIndex+2)/256):float((introAudio[j][c]*(256-crossfadeStep)/256+endAudio[j][c]*crossfadeStep/256)*endingFade);
             pending.push_back(int16_t(int(clamp(v*gain,-32768.f,32767.f))));
         }
-        last=pos;
-        ++block;
+        previousSampleBoundary=sampleBoundary;
+        ++updateIndex;
     }
     public:
-    explicit DemoEngine(const std::filesystem::path& path):data(read(path/"WM-FCT.EXE.FLAT")),root(path){
+    explicit DemoEngine(const std::filesystem::path& path):data(read(path/"WM-FCT.EXE.FLAT")),assetDirectory(path){
         if(data.size()!=7422992)throw runtime_error("Invalid flat image");
         for(int j=0;j<12;j++)periods[j]=u32(data,0x1816cc+4*j);
         memcpy(scenes.data(),data.data()+0x1103cc,sizeof(scenes));
-        for(auto s:scenes)total+=s.count*s.interval;
+        for(auto s:scenes)videoRefreshCount+=s.count*s.interval;
         for(int j=1;j<=12;j++)overlays[j]=makeOverlay(data,j);
         reset(false);
     }
@@ -59,34 +59,34 @@ class DemoEngine {
         anniversary=edition;
         star.reset();
         starTick=0;
-        block=last=offset=0;
+        updateIndex=previousSampleBoundary=pendingSampleOffset=0;
         pending.clear();
-        a=make_unique<Tracker>(root/"solflr_2_embedded.s3m",periods);
-        b=make_unique<Tracker>(root/"endtune_embedded.s3m",periods);
-        st=edition?6149:5926;
+        introTracker=make_unique<Tracker>(assetDirectory/"solflr_2_embedded.s3m",periods);
+        endTracker=make_unique<Tracker>(assetDirectory/"endtune_embedded.s3m",periods);
+        starRefreshCount=edition?6149:5926;
         gain=float(.85*32767/0x1.17a47ap+1);
     }
     void setGain(float g){
         gain=g;
     }
     size_t durationFrames()const{
-        return size_t(nearbyint((total/vh+st/sh)*48000));
+        return size_t(nearbyint((videoRefreshCount/videoRefreshHz+starRefreshCount/starRefreshHz)*48000));
     }
     size_t renderAudio(int16_t* out,size_t frames){
         size_t n=0;
         while(n<frames*2){
-            if(offset==int(pending.size()))next();
+            if(pendingSampleOffset==int(pending.size()))next();
             if(pending.empty())break;
-            size_t count=min(frames*2-n,pending.size()-offset);
-            copy_n(pending.data()+offset,count,out+n);
-            offset+=int(count);
+            size_t count=min(frames*2-n,pending.size()-pendingSampleOffset);
+            copy_n(pending.data()+pendingSampleOffset,count,out+n);
+            pendingSampleOffset+=int(count);
             n+=count;
         }
         return n/2;
     }
     void renderVideo(size_t sample,array<uint32_t,128000>& pixels,int& height){
-        double tick=sample*vh/48000;
-        if(tick<total){
+        double tick=sample*videoRefreshHz/48000;
+        if(tick<videoRefreshCount){
             star.reset();
             starTick=0;
             height=200;
@@ -103,7 +103,7 @@ class DemoEngine {
         }
         else{
             height=400;
-            int target=int((tick-total)*sh/vh)+1;
+            int target=int((tick-videoRefreshCount)*starRefreshHz/videoRefreshHz)+1;
             if(!star||target<starTick){
                 star=make_unique<Starfield>(data,anniversary);
                 starTick=0;
