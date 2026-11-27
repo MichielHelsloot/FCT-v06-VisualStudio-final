@@ -4,30 +4,30 @@
 #pragma once
 #include "playmate.hpp"
 struct SoftwareMixer {
-    static vector<array<double,2>> mix(Tracker& t,int n){
-        vector<array<double,2>> out(n);
-        for(auto &c:t.voices){
-            if(!c.on||!c.period||!c.ins)continue;
-            auto &s=t.samples[c.ins];
-            double step=14317056.0/c.period/48000;
-            bool loop=s.loop&&s.hi>s.lo;
-            for(int k=0;k<n;k++){
-                double pos=c.pos+k*step;
-                if(loop&&pos>=s.hi)pos=s.lo+fmod(pos-s.lo,s.hi-s.lo);
-                size_t idx=size_t(pos);
-                bool valid=idx<s.s.size();
-                idx=min(idx,s.s.size()-1);
-                size_t next=idx+1;
-                if(loop&&next>=size_t(s.hi))next=s.lo;
-                next=min(next,s.s.size()-1);
-                double y=(s.s[idx]+(s.s[next]-s.s[idx])*(pos-floor(pos)))*valid*c.vol/64;
-                out[k][0]+=y*(15-c.pan)/15;
-                out[k][1]+=y*c.pan/15;
+    static vector<array<double,2>> mix(Tracker& tracker,int frameCount){
+        vector<array<double,2>> output(frameCount);
+        for(auto &voice:tracker.voices){
+            if(!voice.on||!voice.period||!voice.instrumentIndex)continue;
+            auto &sample=tracker.samples[voice.instrumentIndex];
+            double sampleIncrement=14317056.0/voice.period/48000;
+            bool loop=sample.loop&&sample.loopEnd>sample.loopStart;
+            for(int frameIndex=0;frameIndex<frameCount;frameIndex++){
+                double samplePosition=voice.samplePosition+frameIndex*sampleIncrement;
+                if(loop&&samplePosition>=sample.loopEnd)samplePosition=sample.loopStart+fmod(samplePosition-sample.loopStart,sample.loopEnd-sample.loopStart);
+                size_t sampleIndex=size_t(samplePosition);
+                bool valid=sampleIndex<sample.s.size();
+                sampleIndex=min(sampleIndex,sample.s.size()-1);
+                size_t nextSampleIndex=sampleIndex+1;
+                if(loop&&nextSampleIndex>=size_t(sample.loopEnd))nextSampleIndex=sample.loopStart;
+                nextSampleIndex=min(nextSampleIndex,sample.s.size()-1);
+                double amplitude=(sample.s[sampleIndex]+(sample.s[nextSampleIndex]-sample.s[sampleIndex])*(samplePosition-floor(samplePosition)))*valid*voice.volume/64;
+                output[frameIndex][0]+=amplitude*(15-voice.panPosition)/15;
+                output[frameIndex][1]+=amplitude*voice.panPosition/15;
             }
-            c.pos+=n*step;
-            if(loop&&c.pos>=s.hi)c.pos=s.lo+fmod(c.pos-s.lo,s.hi-s.lo);
-            else if(c.pos>=s.s.size())c.on=false;
+            voice.samplePosition+=frameCount*sampleIncrement;
+            if(loop&&voice.samplePosition>=sample.loopEnd)voice.samplePosition=sample.loopStart+fmod(voice.samplePosition-sample.loopStart,sample.loopEnd-sample.loopStart);
+            else if(voice.samplePosition>=sample.s.size())voice.on=false;
         }
-        return out;
+        return output;
     }
 };
