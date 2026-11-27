@@ -1,9 +1,9 @@
-# Android V0.7.0 native-core probe
+# Android V0.7.1 audiovisual playback prototype
 
-Open this directory as a Gradle project in Android Studio. Requires JDK 17, SDK 35, Android NDK and CMake. The initial Gradle plugin version is 8.7.3; use compatible Gradle 8.9. No wrapper binaries are committed yet.
+Open this directory in Android Studio using the committed Gradle wrapper. Requires JDK 17, SDK 35, NDK and CMake. ARM64, Android 10 minimum.
 
-The application copies the existing assets to private app storage and invokes the shared C++ core through JNI. It generates one PCM block and one video frame, then displays the counts. It does not yet play audio or display the demo.
+The shared C++ core generates PCM in real time. A dedicated producer thread feeds AudioTrack at 48 kHz stereo; a Canvas view presents RGB frames as opaque ARGB with nearest-neighbor scaling and a 4:3 viewport. Video follows the AudioTrack playback head. Independent core instances isolate mutable audio and video state. Anniversary edition is the default.
 
-No network permission or external storage permission is required. ARM64 only, Android 10 minimum. Anniversary mode is the default.
+No network or external storage permission is required. Playback restarts after leaving and returning to the activity. No seek or edition controls yet. Audio routing, focus, latency, device underruns and full ending remain to be tested. This version has not been compiled or run on Android by the authoring assistant.
 
-Build and device execution have not yet been tested. Next steps: AAudio buffered output, audio-clock-driven OpenGL ES presentation, lifecycle and touch controls.
+Device validation: opening music and video, palette and overlays, uninterrupted playback, video-to-starfield transition and crossfade, ending credits, background/foreground restart.
