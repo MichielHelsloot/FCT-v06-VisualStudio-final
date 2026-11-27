@@ -32,16 +32,16 @@ struct Event{
 };
 struct Sample{
     vector<double> s;
-    int lo=0,hi=0,vol=0,c4=0;
+    int loopStart=0,loopEnd=0,volume=0,referenceSampleRate=0;
     bool loop=false;
 };
 struct Voice{
-    int ins=0,vol=0,pan=0,period=0,target=0;
-    double pos=0;
+    int instrumentIndex=0,volume=0,panPosition=0,period=0,target=0;
+    double samplePosition=0;
     bool on=false;
-    array<int,256> mem{
+    array<int,256> effectMemory{
     };
-    Event ev;
+    Event currentEvent;
 };
 struct Tracker{
     vector<Sample> samples;
@@ -49,14 +49,14 @@ struct Tracker{
     vector<int> orders;
     vector<Voice> voices;
     array<unsigned,12> periods;
-    int acc=0,tick=0,row=0,order=0,speed,bpm,jump=-1,loops=0;
-    bool done=false,fast;
-    Tracker(const std::filesystem::path& path,array<unsigned,12> pp):periods(pp){
+    int tickAccumulator=0,tick=0,row=0,order=0,speed,beatsPerMinute,pendingOrderJump=-1,loops=0;
+    bool finished=false,fastVolumeSlides;
+    Tracker(const std::filesystem::path& path,array<unsigned,12> periodTable):periods(periodTable){
         auto b=read(path);
         int o=u16(b,32),i=u16(b,34),p=u16(b,36);
         speed=b.at(49);
-        bpm=b.at(50);
-        fast=u16(b,38)&64;
+        beatsPerMinute=b.at(50);
+        fastVolumeSlides=u16(b,38)&64;
         for(int j=0;j<o;j++)orders.push_back(b.at(96+j));
         samples.resize(i+1);
         for(int j=0;j<i;j++){
@@ -64,11 +64,11 @@ struct Tracker{
             if(b.at(a)!=1)continue;
             auto &s=samples[j+1];
             size_t ptr=((unsigned(b.at(a+13))<<16)|u16(b,a+14))*16,n=u32(b,a+16);
-            s.lo=u32(b,a+20);
-            s.hi=u32(b,a+24);
+            s.loopStart=u32(b,a+20);
+            s.loopEnd=u32(b,a+24);
             s.loop=b.at(a+31)&1;
-            s.vol=b.at(a+28);
-            s.c4=u32(b,a+32);
+            s.volume=b.at(a+28);
+            s.referenceSampleRate=u32(b,a+32);
             for(size_t k=0;k<n;k++)s.s.push_back((double(b.at(ptr+k))-128)/128);
         }
         patterns.resize(p);
@@ -96,37 +96,37 @@ struct Tracker{
         int count=0;
         for(int j=0;j<32;j++)count+=b.at(64+j)<16;
         voices.resize(count);
-        for(int j=0;j<count;j++)voices[j].pan=b.at(64+j)<8?3:12;
+        for(int j=0;j<count;j++)voices[j].panPosition=b.at(64+j)<8?3:12;
     }
-    void trigger(Voice& c,Event e,int offset=0,bool porta=false){
+    void trigger(Voice& c,Event e,int offset=0,bool tonePortamento=false){
         if(e.i&&!samples.at(e.i).s.empty()){
-            c.ins=e.i;
-            c.vol=samples[c.ins].vol;
+            c.instrumentIndex=e.i;
+            c.volume=samples[c.instrumentIndex].volume;
         }
-        if(e.v<=64)c.vol=e.v;
+        if(e.v<=64)c.volume=e.v;
         if(e.n==254){
             c.on=false;
             return;
         }
-        if(e.n==255||!c.ins)return;
-        auto &s=samples[c.ins];
-        int per=((periods.at(e.n&15)<<4)>>(e.n>>4))*8363/s.c4;
-        if(porta&&c.on){
-            c.target=per;
+        if(e.n==255||!c.instrumentIndex)return;
+        auto &s=samples[c.instrumentIndex];
+        int notePeriod=((periods.at(e.n&15)<<4)>>(e.n>>4))*8363/s.referenceSampleRate;
+        if(tonePortamento&&c.on){
+            c.target=notePeriod;
             return;
         }
-        c.period=c.target=per;
-        c.pos=offset;
+        c.period=c.target=notePeriod;
+        c.samplePosition=offset;
         c.on=true;
     }
     void effect(Voice& c){
-        auto e=c.ev;
+        auto e=c.currentEvent;
         int x=e.x;
-        if(x)c.mem[e.e]=x;
-        if(!x&&(e.e==4||e.e==6||e.e==7||e.e==15||e.e==17))x=c.mem[e.e];
+        if(x)c.effectMemory[e.e]=x;
+        if(!x&&(e.e==4||e.e==6||e.e==7||e.e==15||e.e==17))x=c.effectMemory[e.e];
         if(!tick&&!(e.e==19&&(x>>4)==13))trigger(c,e,e.e==15?x*256:0,e.e==7);
         if(e.e==19&&(x>>4)==13&&tick==(x&15))trigger(c,e);
-        if(e.e==24&&!tick)c.pan=clamp(x/8-1,0,15);
+        if(e.e==24&&!tick)c.panPosition=clamp(x/8-1,0,15);
         if(e.e==7&&tick&&c.target)c.period=c.period<c.target?min(c.period+x*4,c.target):max(c.period-x*4,c.target);
         if(e.e==6){
             if(tick&&x<224)c.period=max(1,c.period-x*4);
@@ -135,52 +135,52 @@ struct Tracker{
         }
         if(e.e==17){
             int interval=x&15;
-            if(tick&&interval&&tick%interval==0&&c.ins){
-                c.pos=0;
+            if(tick&&interval&&tick%interval==0&&c.instrumentIndex){
+                c.samplePosition=0;
                 c.on=true;
                 int m=x>>4;
                 int d[]={
                     0,-1,-2,-4,-8,-16,0,0,0,1,2,4,8,16,0,0
                 };
-                c.vol=clamp(m==6?c.vol*160/256:m==7?c.vol/2:m==14?c.vol*384/256:m==15?c.vol*2:c.vol+d[m],0,64);
+                c.volume=clamp(m==6?c.volume*160/256:m==7?c.volume/2:m==14?c.volume*384/256:m==15?c.volume*2:c.volume+d[m],0,64);
             }
         }
         if(e.e==4){
             int h=x>>4,l=x&15,d=0;
             if(!tick&&l==15)d=h;
             else if(!tick&&h==15)d=-l;
-            else if(tick||fast)d=l==0?h:h==0?-l:0;
-            c.vol=clamp(c.vol+d,0,64);
+            else if(tick||fastVolumeSlides)d=l==0?h:h==0?-l:0;
+            c.volume=clamp(c.volume+d,0,64);
         }
     }
-    void update(int nominal){
-        if(done)return;
-        acc+=0x6666*bpm/nominal;
-        if(acc<65536)return;
-        acc-=65536;
+    void update(int updateFrequency){
+        if(finished)return;
+        tickAccumulator+=0x6666*beatsPerMinute/updateFrequency;
+        if(tickAccumulator<65536)return;
+        tickAccumulator-=65536;
         if(!tick){
             for(size_t j=0;j<voices.size();j++){
                 auto &c=voices[j];
-                c.ev=patterns.at(orders.at(order))[row][j];
-                if(c.ev.e==1&&c.ev.x)speed=c.ev.x;
-                if(c.ev.e==2)jump=c.ev.x;
+                c.currentEvent=patterns.at(orders.at(order))[row][j];
+                if(c.currentEvent.e==1&&c.currentEvent.x)speed=c.currentEvent.x;
+                if(c.currentEvent.e==2)pendingOrderJump=c.currentEvent.x;
             }
         }
         for(auto &c:voices)effect(c);
         if(++tick>=speed){
             tick=0;
             row++;
-            if(jump>=0){
-                if(jump<=order)loops++;
-                order=jump;
+            if(pendingOrderJump>=0){
+                if(pendingOrderJump<=order)loops++;
+                order=pendingOrderJump;
                 row=0;
-                jump=-1;
+                pendingOrderJump=-1;
             }
             else if(row==64){
                 row=0;
                 order++;
             }
-            if(order>=int(orders.size())||orders[order]==255)done=true;
+            if(order>=int(orders.size())||orders[order]==255)finished=true;
         }
     }
 };
