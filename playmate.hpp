@@ -43,7 +43,15 @@ struct Voice{
     };
     Event currentEvent;
 };
-struct Tracker{
+struct Tracker {
+    static constexpr int trackerTimingScale = 0x6666;
+    static constexpr int trackerTickThreshold = 65536;
+    static constexpr int rowsPerPattern = 64;
+    static constexpr int endOfOrders = 255;
+    // S3M command numbers (A=1, B=2, etc.).
+    enum Effect { SetSpeed=1, OrderJump=2, VolumeSlide=4, PitchSlideUp=6,
+                  TonePortamento=7, SampleOffset=15, Retrigger=17,
+                  Extended=19, SetPan=24 };
     vector<Sample> samples;
     vector<array<array<Event,32>,64>> patterns;
     vector<int> orders;
@@ -98,6 +106,7 @@ struct Tracker{
         voices.resize(count);
         for(int j=0;j<count;j++)voices[j].panPosition=b.at(64+j)<8?3:12;
     }
+    // Apply instrument and note events; portamento changes only the target period.
     void trigger(Voice& c,Event e,int offset=0,bool tonePortamento=false){
         if(e.i&&!samples.at(e.i).s.empty()){
             c.instrumentIndex=e.i;
@@ -119,21 +128,22 @@ struct Tracker{
         c.samplePosition=offset;
         c.on=true;
     }
+    // Process the subset of S3M effects used by the embedded modules.
     void effect(Voice& c){
         auto e=c.currentEvent;
         int x=e.x;
         if(x)c.effectMemory[e.e]=x;
-        if(!x&&(e.e==4||e.e==6||e.e==7||e.e==15||e.e==17))x=c.effectMemory[e.e];
-        if(!tick&&!(e.e==19&&(x>>4)==13))trigger(c,e,e.e==15?x*256:0,e.e==7);
-        if(e.e==19&&(x>>4)==13&&tick==(x&15))trigger(c,e);
-        if(e.e==24&&!tick)c.panPosition=clamp(x/8-1,0,15);
-        if(e.e==7&&tick&&c.target)c.period=c.period<c.target?min(c.period+x*4,c.target):max(c.period-x*4,c.target);
-        if(e.e==6){
+        if(!x&&(e.e==VolumeSlide||e.e==PitchSlideUp||e.e==TonePortamento||e.e==SampleOffset||e.e==Retrigger))x=c.effectMemory[e.e];
+        if(!tick&&!(e.e==Extended&&(x>>4)==13))trigger(c,e,e.e==SampleOffset?x*256:0,e.e==TonePortamento);
+        if(e.e==Extended&&(x>>4)==13&&tick==(x&15))trigger(c,e);
+        if(e.e==SetPan&&!tick)c.panPosition=clamp(x/8-1,0,15);
+        if(e.e==TonePortamento&&tick&&c.target)c.period=c.period<c.target?min(c.period+x*4,c.target):max(c.period-x*4,c.target);
+        if(e.e==PitchSlideUp){
             if(tick&&x<224)c.period=max(1,c.period-x*4);
             else if(!tick&&(x>>4)==14)c.period=max(1,c.period-(x&15));
             else if(!tick&&(x>>4)==15)c.period=max(1,c.period-(x&15)*4);
         }
-        if(e.e==17){
+        if(e.e==Retrigger){
             int interval=x&15;
             if(tick&&interval&&tick%interval==0&&c.instrumentIndex){
                 c.samplePosition=0;
@@ -145,7 +155,7 @@ struct Tracker{
                 c.volume=clamp(m==6?c.volume*160/256:m==7?c.volume/2:m==14?c.volume*384/256:m==15?c.volume*2:c.volume+d[m],0,64);
             }
         }
-        if(e.e==4){
+        if(e.e==VolumeSlide){
             int h=x>>4,l=x&15,d=0;
             if(!tick&&l==15)d=h;
             else if(!tick&&h==15)d=-l;
@@ -153,17 +163,18 @@ struct Tracker{
             c.volume=clamp(c.volume+d,0,64);
         }
     }
+    // One hardware update can advance at most one tracker tick.
     void update(int updateFrequency){
         if(finished)return;
-        tickAccumulator+=0x6666*beatsPerMinute/updateFrequency;
-        if(tickAccumulator<65536)return;
-        tickAccumulator-=65536;
+        tickAccumulator+=trackerTimingScale*beatsPerMinute/updateFrequency;
+        if(tickAccumulator<trackerTickThreshold)return;
+        tickAccumulator-=trackerTickThreshold;
         if(!tick){
             for(size_t j=0;j<voices.size();j++){
                 auto &c=voices[j];
                 c.currentEvent=patterns.at(orders.at(order))[row][j];
-                if(c.currentEvent.e==1&&c.currentEvent.x)speed=c.currentEvent.x;
-                if(c.currentEvent.e==2)pendingOrderJump=c.currentEvent.x;
+                if(c.currentEvent.e==SetSpeed&&c.currentEvent.x)speed=c.currentEvent.x;
+                if(c.currentEvent.e==OrderJump)pendingOrderJump=c.currentEvent.x;
             }
         }
         for(auto &c:voices)effect(c);
@@ -176,11 +187,11 @@ struct Tracker{
                 row=0;
                 pendingOrderJump=-1;
             }
-            else if(row==64){
+            else if(row==rowsPerPattern){
                 row=0;
                 order++;
             }
-            if(order>=int(orders.size())||orders[order]==255)finished=true;
+            if(order>=int(orders.size())||orders[order]==endOfOrders)finished=true;
         }
     }
 };
