@@ -1,3 +1,6 @@
+// Windows presentation and input adapter for the reconstructed demo.
+// Anniversary is the default; F3 restarts in the alternate edition.
+// Audio playback position drives visual timing independently of repaint rate.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>

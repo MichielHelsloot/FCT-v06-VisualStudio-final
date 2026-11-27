@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Application" />
+    <Filter Include="Core" />
+    <Filter Include="Platform" />
+    <Filter Include="Platform\Windows" />
+    <Filter Include="Documentation" />
+    <Filter Include="Tests" />
+    <Filter Include="Assets" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="main.cpp"><Filter>Application</Filter></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="decoder.hpp"><Filter>Core</Filter></ClInclude>
+    <ClInclude Include="effects.hpp"><Filter>Core</Filter></ClInclude>
+    <ClInclude Include="starfield.hpp"><Filter>Core</Filter></ClInclude>
+    <ClInclude Include="demo_engine.hpp"><Filter>Core</Filter></ClInclude>
+    <ClInclude Include="playmate.hpp"><Filter>Core</Filter></ClInclude>
+    <ClInclude Include="software_mixer.hpp"><Filter>Core</Filter></ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="audio.hpp"><Filter>Platform\Windows</Filter></ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="docs\ARCHITECTURE.md"><Filter>Documentation</Filter></None>
+    <None Include="docs\REVERSE_ENGINEERING.md"><Filter>Documentation</Filter></None>
+    <None Include="docs\VIDEO_CODEC.md"><Filter>Documentation</Filter></None>
+    <None Include="docs\PLAYMATE32.md"><Filter>Documentation</Filter></None>
+    <None Include="docs\SOFTWARE_MIXER.md"><Filter>Documentation</Filter></None>
+    <None Include="docs\STARFIELD.md"><Filter>Documentation</Filter></None>
+    <None Include="docs\TIMING_AND_SYNC.md"><Filter>Documentation</Filter></None>
+    <None Include="docs\VALIDATION.md"><Filter>Documentation</Filter></None>
+    <None Include="docs\KNOWN_LIMITATIONS.md"><Filter>Documentation</Filter></None>
+    <None Include="README.txt"><Filter>Documentation</Filter></None>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="tests\regression.cpp"><Filter>Tests</Filter></None>
+    <None Include="tests\README.md"><Filter>Tests</Filter></None>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="assets\WM-FCT.EXE.FLAT"><Filter>Assets</Filter></None>
+    <None Include="assets\solflr_2_embedded.s3m"><Filter>Assets</Filter></None>
+    <None Include="assets\endtune_embedded.s3m"><Filter>Assets</Filter></None>
+  </ItemGroup>
+</Project>
