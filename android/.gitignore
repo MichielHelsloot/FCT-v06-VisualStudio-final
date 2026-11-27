@@ -1,0 +1,28 @@
+# Android Studio / Gradle
+.gradle/
+.idea/
+.cxx/
+.externalNativeBuild/
+.kotlin/
+build/
+local.properties
+*.iml
+*.apk
+*.aab
+
+# Android signing credentials
+*.jks
+*.keystore
+keystore.properties
+
+# Visual Studio build output
+.vs/
+Debug/
+Release/
+x64/
+bin/
+obj/
+
+# Windows temporary files
+Thumbs.db
+Desktop.ini
